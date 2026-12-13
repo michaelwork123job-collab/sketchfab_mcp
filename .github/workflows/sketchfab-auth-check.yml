@@ -1,0 +1,36 @@
+name: Sketchfab authentication check
+on:
+  push:
+    paths:
+      - '.github/workflows/sketchfab-auth-check.yml'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check secret and official API
+        env:
+          SKETCHFAB_TOKEN: ${{ secrets.SKETCHFAB_OAUTH_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import os, urllib.request, urllib.error
+          token = os.environ.get('SKETCHFAB_TOKEN','').strip()
+          if not token:
+              raise SystemExit('Secret missing or empty')
+          print('Secret is configured')
+          valid = False
+          for scheme in ('Token','Bearer'):
+              req = urllib.request.Request('https://api.sketchfab.com/v3/me', headers={'Authorization': scheme+' '+token})
+              try:
+                  with urllib.request.urlopen(req,timeout=15) as response:
+                      print(scheme + ': HTTP ' + str(response.status))
+                      valid = valid or response.status == 200
+              except urllib.error.HTTPError as e:
+                  print(scheme + ': HTTP ' + str(e.code))
+              except urllib.error.URLError:
+                  print(scheme + ': connection failed')
+          if not valid:
+              raise SystemExit('Authentication could not be verified')
+          PY
