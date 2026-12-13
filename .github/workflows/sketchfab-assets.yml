@@ -1,0 +1,84 @@
+name: Sketchfab asset tools
+on:
+  workflow_dispatch:
+    inputs:
+      query:
+        description: 'Search for downloadable 3D models'
+        required: false
+        default: 'abandoned building'
+      uid:
+        description: 'Optional 32-character public model UID to download'
+        required: false
+        default: ''
+permissions: {}
+jobs:
+  assets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Search or download using official API
+        env:
+          QUERY: ${{ inputs.query }}
+          MODEL_UID: ${{ inputs.uid }}
+          SKETCHFAB_OAUTH_TOKEN: ${{ secrets.SKETCHFAB_OAUTH_TOKEN }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os, re, urllib.request, urllib.parse, urllib.error, pathlib, shutil
+          root = 'https://api.sketchfab.com/v3'
+          out = pathlib.Path('result')
+          out.mkdir()
+          def api(path, token=None):
+              headers = {'Accept': 'application/json'}
+              if token:
+                  headers['Authorization'] = 'Bearer ' + token
+              req = urllib.request.Request(root + path, headers=headers)
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as r:
+                      return json.load(r)
+              except urllib.error.HTTPError as e:
+                  raise SystemExit('Sketchfab API HTTP ' + str(e.code))
+          uid = os.environ['MODEL_UID'].strip()
+          if not uid:
+              query = urllib.parse.urlencode({'type':'models','q':os.environ['QUERY'],'downloadable':'true','count':24})
+              data = api('/search?' + query)
+              rows = [{k:m.get(k) for k in ('uid','name','viewerUrl','user','license','isDownloadable')} for m in data.get('results',[])]
+              (out/'search.json').write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding='utf-8')
+              print('Found', len(rows), 'models')
+          else:
+              if not re.fullmatch(r'[a-fA-F0-9]{32}', uid):
+                  raise SystemExit('Invalid model UID')
+              meta = api('/models/' + uid)
+              license_data = meta.get('license') or {}
+              slug = license_data.get('slug','').lower()
+              if not meta.get('isDownloadable') or slug not in ('cc0','by','cc-by','cc0-1.0','cc-by-4.0','cc-by-3.0'):
+                  raise SystemExit('Only public downloadable CC0 or CC BY models are accepted by this workflow.')
+              token = os.environ.get('SKETCHFAB_OAUTH_TOKEN')
+              if not token:
+                  raise SystemExit('Set repository secret SKETCHFAB_OAUTH_TOKEN to a valid OAuth access token.')
+              data = api('/models/' + uid + '/download', token)
+              asset = data.get('glb') or data.get('gltf') or {}
+              url = asset.get('url','')
+              if urllib.parse.urlsplit(url).scheme != 'https':
+                  raise SystemExit('No supported HTTPS GLB/glTF download')
+              name = 'model.glb' if data.get('glb') else 'model.zip'
+              try:
+                  with urllib.request.urlopen(url, timeout=90) as r, (out/name).open('wb') as f:
+                      total = 0
+                      while True:
+                          chunk = r.read(1024*1024)
+                          if not chunk: break
+                          total += len(chunk)
+                          if total > 512*1024*1024: raise SystemExit('Asset exceeds 512 MiB limit')
+                          f.write(chunk)
+              except urllib.error.URLError:
+                  raise SystemExit('Asset download failed')
+              (out/'attribution.json').write_text(json.dumps({k:meta.get(k) for k in ('uid','name','viewerUrl','user','license')}, ensure_ascii=False, indent=2), encoding='utf-8')
+              print('Asset downloaded with attribution metadata')
+          PY
+      - name: Save output
+        uses: actions/upload-artifact@v4
+        with:
+          name: sketchfab-output
+          path: result/
+          retention-days: 1
