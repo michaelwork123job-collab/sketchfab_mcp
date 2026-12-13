@@ -12,7 +12,7 @@ jobs:
     steps:
       - name: Check secret and official API
         env:
-          SKETCHFAB_TOKEN: ${{ secrets.SKETCHFAB_OAUTH_TOKEN }}
+          SKETCHFAB_TOKEN: ${{ secrets.SECRETSKETCHFAB || secrets.SKETCHFAB_OAUTH_TOKEN }}
         run: |
           python3 - <<'PY'
           import os, urllib.request, urllib.error
