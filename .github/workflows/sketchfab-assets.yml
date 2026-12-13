@@ -20,7 +20,7 @@ jobs:
         env:
           QUERY: ${{ inputs.query }}
           MODEL_UID: ${{ inputs.uid }}
-          SKETCHFAB_OAUTH_TOKEN: ${{ secrets.SKETCHFAB_OAUTH_TOKEN }}
+          SKETCHFAB_OAUTH_TOKEN: ${{ secrets.SECRETSKETCHFAB || secrets.SKETCHFAB_OAUTH_TOKEN }}
         shell: bash
         run: |
           python3 - <<'PY'
@@ -55,7 +55,7 @@ jobs:
                   raise SystemExit('Only public downloadable CC0 or CC BY models are accepted by this workflow.')
               token = os.environ.get('SKETCHFAB_OAUTH_TOKEN')
               if not token:
-                  raise SystemExit('Set repository secret SKETCHFAB_OAUTH_TOKEN to a valid OAuth access token.')
+                  raise SystemExit('Set repository secret SECRETSKETCHFAB to a valid OAuth access token.')
               data = api('/models/' + uid + '/download', token)
               asset = data.get('glb') or data.get('gltf') or {}
               url = asset.get('url','')
